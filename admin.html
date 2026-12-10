@@ -127,6 +127,17 @@
 
     .btn-secondary:hover { background-color: rgba(255, 255, 255, 0.15); }
 
+    .btn-share {
+      background-color: rgba(102, 252, 241, 0.14);
+      color: var(--accent-color);
+      border: 1px solid rgba(102, 252, 241, 0.35);
+    }
+
+    .btn-share:hover {
+      background-color: var(--accent-color);
+      color: #0b0c10;
+    }
+
     .btn-danger {
       background-color: var(--danger-color);
       color: white;
@@ -668,7 +679,7 @@
 
           <section class="panel">
             <h2>Álbumes registrados</h2>
-            <p class="panel-intro">Edita o elimina cualquier lanzamiento desde una única lista centralizada.</p>
+            <p class="panel-intro">Edita, comparte o elimina cualquier lanzamiento desde una única lista centralizada.</p>
 
             <div class="toolbar">
               <input type="text" id="adminSearch" placeholder="🔍 Buscar por autor o título..." oninput="resetPageAndRender()">
@@ -896,8 +907,8 @@
     };
 
     const CORS_PROXIES = [
-  (url) => `/.netlify/functions/bandcamp?url=${encodeURIComponent(url)}`
-];
+      (url) => `/.netlify/functions/bandcamp?url=${encodeURIComponent(url)}`
+    ];
 
     const MONTHS_EN_TO_NUM = {
       january: "01", february: "02", march: "03", april: "04",
@@ -909,6 +920,271 @@
     const authBtn = document.getElementById('authBtn');
     const loginPanel = document.getElementById('loginPanel');
     const adminContainer = document.getElementById('adminContainer');
+
+    // ========== GENERACIÓN DE IMAGEN STORY (1080x1920) Y COMPARTIR ==========
+    function loadImageWithCors(url) {
+      return new Promise((resolve) => {
+        if (!url) return resolve(null);
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+    }
+
+    function drawRoundedRect(ctx, x, y, width, height, radius) {
+      const r = Math.min(radius, width / 2, height / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + width, y, x + width, y + height, r);
+      ctx.arcTo(x + width, y + height, x, y + height, r);
+      ctx.arcTo(x, y + height, x, y, r);
+      ctx.arcTo(x, y, x + width, y, r);
+      ctx.closePath();
+    }
+
+    function wrapCanvasText(ctx, text, maxWidth, maxLines = 2) {
+      const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+      if (words.length === 0) return [''];
+
+      const lines = [];
+      let currentLine = words[0];
+
+      for (let i = 1; i < words.length; i++) {
+        const testLine = `${currentLine} ${words[i]}`;
+        if (ctx.measureText(testLine).width <= maxWidth) {
+          currentLine = testLine;
+        } else {
+          lines.push(currentLine);
+          currentLine = words[i];
+          if (lines.length === maxLines) break;
+        }
+      }
+
+      if (lines.length < maxLines) {
+        lines.push(currentLine);
+      } else if (lines.length === maxLines && words.length > 1) {
+        let last = lines[maxLines - 1];
+        while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
+          last = last.slice(0, -1).trimEnd();
+        }
+        lines[maxLines - 1] = `${last}…`;
+      }
+
+      return lines;
+    }
+
+    function drawFallbackCover(ctx, x, y, size, album) {
+      const grad = ctx.createLinearGradient(x, y, x + size, y + size);
+      grad.addColorStop(0, '#16202c');
+      grad.addColorStop(1, '#0e131a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, size, size);
+
+      ctx.strokeStyle = 'rgba(102, 252, 241, 0.22)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(x + size / 2, y + size / 2, size * 0.28, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(x + size / 2, y + size / 2, size * 0.12, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#66fcf1';
+      ctx.font = '700 32px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('SIN PORTADA', x + size / 2, y + size * 0.85);
+      ctx.textAlign = 'left';
+    }
+
+    async function buildAlbumStoryFile(album) {
+      const width = 1080;
+      const height = 1920;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      // Fondo degradado oscuro de la marca
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+      bgGrad.addColorStop(0, '#0b0c10');
+      bgGrad.addColorStop(0.55, '#131b24');
+      bgGrad.addColorStop(1, '#0b0c10');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // Resplandor ambiental en turquesa
+      const glow = ctx.createRadialGradient(width / 2, 680, 60, width / 2, 680, 620);
+      glow.addColorStop(0, 'rgba(102, 252, 241, 0.16)');
+      glow.addColorStop(1, 'rgba(102, 252, 241, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, width, height);
+
+      // Cabecera superior
+      ctx.fillStyle = '#66fcf1';
+      ctx.font = '800 28px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('LA BIBLIOTECA • MALDITOS RAPEROS', width / 2, 130);
+
+      const libLabel = (album.library || 'rap') === 'rb' ? 'R&B' : 'RAP';
+      const badgeW = 140;
+      const badgeH = 44;
+      const badgeX = (width - badgeW) / 2;
+      const badgeY = 158;
+      drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 22);
+      ctx.fillStyle = 'rgba(102, 252, 241, 0.14)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(102, 252, 241, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+      ctx.fillText(libLabel, width / 2, badgeY + 29);
+
+      // Tarjeta contenedora de portada
+      const coverSize = 720;
+      const coverX = (width - coverSize) / 2;
+      const coverY = 245;
+
+      drawRoundedRect(ctx, coverX - 18, coverY - 18, coverSize + 36, coverSize + 36, 36);
+      ctx.fillStyle = '#1f2833';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.save();
+      drawRoundedRect(ctx, coverX, coverY, coverSize, coverSize, 24);
+      ctx.clip();
+
+      const img = await loadImageWithCors(album.cover);
+      if (img) {
+        const scale = Math.max(coverSize / img.width, coverSize / img.height);
+        const drawW = img.width * scale;
+        const drawH = img.height * scale;
+        const drawX = coverX + (coverSize - drawW) / 2;
+        const drawY = coverY + (coverSize - drawH) / 2;
+        ctx.drawImage(img, drawX, drawY, drawW, drawH);
+      } else {
+        drawFallbackCover(ctx, coverX, coverY, coverSize, album);
+      }
+      ctx.restore();
+
+      // Título y autor
+      const textMaxW = 900;
+      let cursorY = coverY + coverSize + 88;
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 54px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      const titleLines = wrapCanvasText(ctx, album.title || 'Sin título', textMaxW, 2);
+      titleLines.forEach((line, idx) => {
+        ctx.fillText(line, width / 2, cursorY + idx * 66);
+      });
+      cursorY += titleLines.length * 66 + 8;
+
+      ctx.fillStyle = '#66fcf1';
+      ctx.font = '700 38px system-ui, -apple-system, sans-serif';
+      const authorLines = wrapCanvasText(ctx, album.author || 'Autor desconocido', textMaxW, 2);
+      authorLines.forEach((line, idx) => {
+        ctx.fillText(line, width / 2, cursorY + idx * 48);
+      });
+      cursorY += authorLines.length * 48 + 24;
+
+      const monthName = mesesNombres[album.month] || 'Mes desconocido';
+      const yearLabel = album.year || 'Año desconocido';
+      ctx.fillStyle = '#9aa0a6';
+      ctx.font = '600 30px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`📅 ${monthName} de ${yearLabel}`, width / 2, cursorY);
+      cursorY += 54;
+
+      // Plataformas disponibles
+      const platforms = [];
+      if (album.link) platforms.push('Spotify');
+      if (album.appleMusicUrl) platforms.push('Apple Music');
+      if (album.bandcamp) platforms.push('Bandcamp');
+      if (album.youtube) platforms.push('YouTube');
+      if (album.amazonMusicUrl) platforms.push('Amazon Music');
+      if (album.tidalUrl) platforms.push('Tidal');
+
+      if (platforms.length > 0 && cursorY < 1620) {
+        ctx.fillStyle = '#c5c6c7';
+        ctx.font = '600 24px system-ui, -apple-system, sans-serif';
+        ctx.fillText(`Disponible en: ${platforms.join(' • ')}`, width / 2, cursorY);
+      }
+
+      // Pie seguro para Instagram Stories (evita zona inferior de respuesta)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.font = '600 24px system-ui, -apple-system, sans-serif';
+      ctx.fillText('malditosraperos.netlify.app/biblioteca', width / 2, height - 150);
+
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const slug = `${album.author || 'album'}-${album.title || 'ficha'}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 50) || 'tarjeta-album';
+
+      return new File([blob], `${slug}-story.png`, { type: 'image/png' });
+    }
+
+    window.shareAlbumCard = async function(albumId, btnEl) {
+      if (!userLoggedIn) return;
+      const album = albums.find(item => item.id === albumId);
+      if (!album) return;
+
+      const originalHtml = btnEl ? btnEl.innerHTML : '';
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = '⏳ Generando...';
+      }
+
+      try {
+        const file = await buildAlbumStoryFile(album);
+        const shareTitle = `${album.title} - ${album.author}`;
+        const shareText = `Escucha "${album.title}" de ${album.author} en La Biblioteca de Malditos Raperos.`;
+
+        if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+          try {
+            await navigator.share({
+              title: shareTitle,
+              text: shareText,
+              files: [file]
+            });
+            showStatus('formStatus', 'Tarjeta compartida correctamente.', 'success');
+            return;
+          } catch (shareErr) {
+            if (shareErr.name === 'AbortError') return;
+          }
+        }
+
+        // Descarga directa como respaldo (escritorio o navegadores sin soporte de archivos)
+        const url = URL.createObjectURL(file);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = file.name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+        showStatus('formStatus', 'Imagen Story descargada. Súbela a tu Story de Instagram.', 'success');
+      } catch (err) {
+        console.error('Error generando la tarjeta:', err);
+        showStatus('formStatus', 'No se pudo generar la tarjeta del álbum.', 'error');
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.innerHTML = originalHtml;
+        }
+      }
+    };
+    // =====================================================================
 
     async function fetchHtmlWithProxy(targetUrl) {
       let lastError;
@@ -1507,6 +1783,7 @@
             </div>
             ${linksHtml ? `<div class="link-row">${linksHtml}</div>` : ''}
             <div class="admin-actions">
+              <button type="button" class="btn btn-share" onclick="shareAlbumCard('${album.id}', this)">📤 Compartir tarjeta</button>
               <button class="btn btn-secondary" onclick="editAlbum('${album.id}')">Editar</button>
               <button class="btn btn-danger" onclick="deleteAlbum('${album.id}')">Borrar</button>
             </div>
