@@ -197,6 +197,11 @@
       border-color: rgba(102, 252, 241, 0.2);
     }
 
+    .album-card.highlighted {
+      border: 2px solid var(--accent-color);
+      box-shadow: 0 0 22px rgba(102, 252, 241, 0.25);
+    }
+
     .album-cover-container {
       width: 100%;
       aspect-ratio: 1;
@@ -250,10 +255,10 @@
       margin-top: 5px;
     }
 
-   .album-links-container { 
-      display: flex; 
-      flex-wrap: wrap; 
-      gap: 6px; 
+    .album-links-container {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
       align-items: center;
     }
 
@@ -271,7 +276,7 @@
       transition: var(--transition);
       color: #ffffff;
       border: 1px solid rgba(255, 255, 255, 0.05);
-      flex: 1 1 calc(33.333% - 6px); /* Esto hace que entren perfectamente 3 por fila */
+      flex: 1 1 calc(33.333% - 6px);
       box-sizing: border-box;
     }
 
@@ -316,6 +321,29 @@
       color: #00FFFF;
     }
     .album-link-btn.tidal:hover { background: var(--tidal-color); color: #0b0c10; }
+
+    .album-share-btn {
+      width: 100%;
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: rgba(102, 252, 241, 0.1);
+      color: var(--accent-color);
+      border: 1px solid rgba(102, 252, 241, 0.3);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: var(--transition);
+    }
+
+    .album-share-btn:hover {
+      background: var(--accent-color);
+      color: #0b0c10;
+    }
 
     .album-admin-actions { margin-top: 10px; }
 
@@ -847,6 +875,7 @@
 
     const params = new URLSearchParams(window.location.search);
     const CURRENT_LIBRARY = params.get('library') === 'rb' ? 'rb' : 'rap';
+    let SHARED_ALBUM_ID = params.get('album') || null;
     const currentConfig = libraryConfig[CURRENT_LIBRARY];
 
     document.title = `Biblioteca | ${CURRENT_LIBRARY === 'rap' ? 'Rap' : 'R&B'}`;
@@ -1011,7 +1040,7 @@
       });
     }
 
-function buildAlbumLinksHtml(album) {
+    function buildAlbumLinksHtml(album) {
       let linksHtml = '<div class="album-links-container">';
       let hasLinks = false;
 
@@ -1080,6 +1109,8 @@ function buildAlbumLinksHtml(album) {
       document.getElementById('filterYear').value = 'all';
       document.getElementById('filterMonth').value = 'all';
       document.getElementById('sortDirection').value = 'desc';
+      SHARED_ALBUM_ID = null;
+      window.history.replaceState({}, '', `?library=${CURRENT_LIBRARY}`);
       resetPageAndRender();
     };
 
@@ -1123,6 +1154,14 @@ function buildAlbumLinksHtml(album) {
         return 0;
       });
 
+      if (SHARED_ALBUM_ID) {
+        const sharedIndex = filteredAlbums.findIndex(a => a.id === SHARED_ALBUM_ID);
+        if (sharedIndex > -1) {
+          const [sharedAlbum] = filteredAlbums.splice(sharedIndex, 1);
+          filteredAlbums.unshift(sharedAlbum);
+        }
+      }
+
       const totalItems = filteredAlbums.length;
       const totalPages = Math.ceil(totalItems / itemsPerPage) || 1;
 
@@ -1146,7 +1185,8 @@ function buildAlbumLinksHtml(album) {
 
       paginatedAlbums.forEach(album => {
         const card = document.createElement('div');
-        card.className = 'album-card';
+        const isShared = SHARED_ALBUM_ID && album.id === SHARED_ALBUM_ID;
+        card.className = `album-card ${isShared ? 'highlighted' : ''}`;
 
         const linksHtml = buildAlbumLinksHtml(album);
         const monthName = mesesNombres[album.month] || 'Mes desconocido';
@@ -1182,6 +1222,14 @@ function buildAlbumLinksHtml(album) {
             <div>
               ${linksHtml}
 
+              <button
+                type="button"
+                class="album-share-btn"
+                onclick="shareAlbum('${albumId}')"
+              >
+                🔗 Compartir álbum
+              </button>
+
               ${isAdmin ? `
                 <div class="album-admin-actions">  
                   <button  
@@ -1208,6 +1256,36 @@ function buildAlbumLinksHtml(album) {
 
         grid.appendChild(card);
       });
+    };
+
+    window.shareAlbum = async function(albumId) {
+      const album = albums.find(item => item.id === albumId);
+      if (!album) return;
+
+      const library = album.library || CURRENT_LIBRARY;
+      const shareUrl = `${window.location.origin}${window.location.pathname}?library=${encodeURIComponent(library)}&album=${encodeURIComponent(albumId)}`;
+      const shareTitle = `${album.title} - ${album.author}`;
+      const shareText = `Escucha "${album.title}" de ${album.author} en La Biblioteca de Malditos Raperos:`;
+
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: shareTitle,
+            text: shareText,
+            url: shareUrl
+          });
+          return;
+        } catch (err) {
+          if (err.name === 'AbortError') return;
+        }
+      }
+
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        showStatusToast('success', 'Enlace del álbum copiado al portapapeles');
+      } catch (err) {
+        showStatusToast('error', 'No se pudo copiar el enlace');
+      }
     };
 
     window.openEditAlbumModal = function(albumId) {
@@ -1318,3 +1396,4 @@ function buildAlbumLinksHtml(album) {
   </script>
 </body>
 </html>
+```[cite: 1]
