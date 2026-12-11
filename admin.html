@@ -1133,57 +1133,95 @@
       return new File([blob], `${slug}-story.png`, { type: 'image/png' });
     }
 
-    window.shareAlbumCard = async function(albumId, btnEl) {
-      if (!userLoggedIn) return;
-      const album = albums.find(item => item.id === albumId);
-      if (!album) return;
+  window.shareAlbumCard = async function(albumId, btnEl) {
+  if (!userLoggedIn) return;
+  const album = albums.find(item => item.id === albumId);
+  if (!album) return;
 
-      const originalHtml = btnEl ? btnEl.innerHTML : '';
-      if (btnEl) {
-        btnEl.disabled = true;
-        btnEl.innerHTML = '⏳ Generando...';
-      }
+  const originalHtml = btnEl ? btnEl.innerHTML : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = '⏳ Generando...';
+  }
 
+  const library = album.library || 'rap';
+  const libraryUrl = new URL('biblioteca.html', window.location.href);
+  libraryUrl.searchParams.set('library', library);
+  libraryUrl.searchParams.set('album', albumId);
+  const shareUrl = libraryUrl.toString();
+
+  let linkCopied = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(shareUrl);
+      linkCopied = true;
+    }
+  } catch (_) {
+    linkCopied = false;
+  }
+
+  try {
+    const file = await buildAlbumStoryFile(album);
+    const shareTitle = `${album.title} - ${album.author}`;
+    const shareText = `Escucha "${album.title}" de ${album.author} en La Biblioteca de Malditos Raperos: ${shareUrl}`;
+
+    if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
       try {
-        const file = await buildAlbumStoryFile(album);
-        const shareTitle = `${album.title} - ${album.author}`;
-        const shareText = `Escucha "${album.title}" de ${album.author} en La Biblioteca de Malditos Raperos.`;
-
-        if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
-          try {
-            await navigator.share({
-              title: shareTitle,
-              text: shareText,
-              files: [file]
-            });
-            showStatus('formStatus', 'Tarjeta compartida correctamente.', 'success');
-            return;
-          } catch (shareErr) {
-            if (shareErr.name === 'AbortError') return;
+        await navigator.share({
+          title: shareTitle,
+          text: shareText,
+          files: [file]
+        });
+        showStatus(
+          'formStatus',
+          linkCopied
+            ? 'Tarjeta compartida y enlace del álbum copiado al portapapeles.'
+            : 'Tarjeta compartida correctamente.',
+          'success'
+        );
+        return;
+      } catch (shareErr) {
+        if (shareErr.name === 'AbortError') {
+          if (linkCopied) {
+            showStatus('formStatus', 'Enlace del álbum copiado al portapapeles.', 'success');
           }
-        }
-
-        // Descarga directa como respaldo (escritorio o navegadores sin soporte de archivos)
-        const url = URL.createObjectURL(file);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = file.name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
-
-        showStatus('formStatus', 'Imagen Story descargada. Súbela a tu Story de Instagram.', 'success');
-      } catch (err) {
-        console.error('Error generando la tarjeta:', err);
-        showStatus('formStatus', 'No se pudo generar la tarjeta del álbum.', 'error');
-      } finally {
-        if (btnEl) {
-          btnEl.disabled = false;
-          btnEl.innerHTML = originalHtml;
+          return;
         }
       }
-    };
+    }
+
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+    showStatus(
+      'formStatus',
+      linkCopied
+        ? 'Imagen Story descargada y enlace copiado. Pégalo en el sticker de enlace de Instagram.'
+        : 'Imagen Story descargada. Súbela a tu Story de Instagram.',
+      'success'
+    );
+  } catch (err) {
+    console.error('Error generando la tarjeta:', err);
+    showStatus(
+      'formStatus',
+      linkCopied
+        ? 'Enlace copiado, pero no se pudo generar la tarjeta del álbum.'
+        : 'No se pudo generar la tarjeta del álbum.',
+      'error'
+    );
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = originalHtml;
+    }
+  }
+};
     // =====================================================================
 
     async function fetchHtmlWithProxy(targetUrl) {
