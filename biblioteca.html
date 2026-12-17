@@ -852,6 +852,8 @@
 
     let isAdmin = false;
     let albums = [];
+    let isLoadingAlbums = true;
+    let loadError = false;
     let currentPage = 1;
     let statusToastTimeout = null;
 
@@ -895,14 +897,26 @@
       renderAlbums();
     });
 
-    onSnapshot(collection(db, 'albums'), (snapshot) => {
-      albums = [];
-      snapshot.forEach((documentSnapshot) => {
-        albums.push({ id: documentSnapshot.id, ...documentSnapshot.data() });
-      });
-      populateYearFilter();
-      renderAlbums();
-    });
+    onSnapshot(
+      collection(db, 'albums'),
+      (snapshot) => {
+        albums = [];
+        snapshot.forEach((documentSnapshot) => {
+          albums.push({ id: documentSnapshot.id, ...documentSnapshot.data() });
+        });
+        isLoadingAlbums = false;
+        loadError = false;
+        populateYearFilter();
+        renderAlbums();
+      },
+      (error) => {
+        console.error('Error al cargar los álbumes:', error);
+        isLoadingAlbums = false;
+        loadError = true;
+        renderAlbums();
+        showStatusToast('error', 'No se pudieron cargar los lanzamientos.');
+      }
+    );
 
     function initCookieBanner() {
       const banner = document.getElementById('cookieBanner');
@@ -1119,6 +1133,16 @@
       const sortDirection = document.getElementById('sortDirection').value;
       const itemsPerPage = parseInt(document.getElementById('itemsPerPage').value, 10);
       grid.innerHTML = '';
+
+      if (isLoadingAlbums) {
+        grid.innerHTML = '<div class="no-results">Cargando lanzamientos...</div>';
+        return;
+      }
+
+      if (loadError) {
+        grid.innerHTML = '<div class="no-results">No se pudieron cargar los lanzamientos. Inténtalo de nuevo más tarde.</div>';
+        return;
+      }
 
       const filteredAlbums = getFilteredAlbums();
 
@@ -1396,4 +1420,3 @@
   </script>
 </body>
 </html>
-```[cite: 1]
